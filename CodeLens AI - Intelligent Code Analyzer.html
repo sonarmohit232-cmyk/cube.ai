@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CodeLens AI — Intelligent Code Inspector & Debugger</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e32',
+                            925: '#0b1120',
+                            950: '#070b14',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Scrollbars for Developer Aesthetic */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b1120;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+
+        /* Line highlight transitions */
+        .code-line {
+            transition: background-color 0.2s ease, border-color 0.2s ease;
+        }
+        .line-critical {
+            background-color: rgba(239, 68, 68, 0.14);
+            border-left: 3px solid #ef4444;
+        }
+        .line-bug {
+            background-color: rgba(249, 115, 22, 0.14);
+            border-left: 3px solid #f97316;
+        }
+        .line-warning {
+            background-color: rgba(234, 179, 8, 0.12);
+            border-left: 3px solid #eab308;
+        }
+        .line-active-pulse {
+            animation: pulseHighlight 1.5s ease-in-out infinite;
+        }
+        @keyframes pulseHighlight {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.35); }
+        }
+
+        /* Circular Gauge Animation */
+        .gauge-circle {
+            transition: stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.5s ease;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+    <!-- Top Navigation Bar -->
+    <header class="border-b border-slate-800/80 bg-slate-925/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <i data-lucide="scan-search" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-lg tracking-tight text-white">CodeLens <span class="text-indigo-400">AI</span></h1>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                            Gemini Powered
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 hidden sm:block">Detect bugs, security flaws & understand code in plain English</p>
+                </div>
+            </div>
+
+            <!-- Controls & Sample Presets -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Sample Snippets Dropdown -->
+                <div class="relative">
+                    <select id="sampleSelect" aria-label="Load sample code" class="appearance-none bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs sm:text-sm rounded-xl border border-slate-700/80 pl-3 pr-8 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition cursor-pointer">
+                        <option value="" disabled selected>Load Sample Buggy Code...</option>
+                        <option value="python">🐍 Python (SQLi & Logic Bug)</option>
+                        <option value="javascript">⚡ JavaScript (Async & XSS Flaw)</option>
+                        <option value="sql">🗄️ SQL (Injection & Performance)</option>
+                        <option value="cpp">⚙️ C++ (Memory Leak & Overflow)</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+
+                <!-- File Upload Button -->
+                <label for="fileUpload" class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white text-xs sm:text-sm font-medium border border-slate-700/80 transition">
+                    <i data-lucide="upload" class="w-4 h-4 text-indigo-400"></i>
+                    <span class="hidden md:inline">Upload File</span>
+                </label>
+                <input type="file" id="fileUpload" class="hidden" accept=".py,.js,.jsx,.ts,.tsx,.html,.css,.java,.cpp,.c,.cs,.go,.rs,.php,.rb,.sql,.json,.txt">
+
+                <!-- Primary Analyze Button -->
+                <button id="analyzeBtn" class="inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>Analyze Code</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast / Notification Banner -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- LEFT COLUMN: Code Editor & Interactive Line Highlighter (7 cols on lg) -->
+        <section class="lg:col-span-7 flex flex-col bg-slate-925 border border-slate-800/80 rounded-2xl overflow-hidden shadow-xl min-h-[520px] lg:h-[calc(100vh-7.5rem)]">
+            <!-- Editor Toolbar -->
+            <div class="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <!-- View Switcher: Edit Mode vs Highlight Inspector Mode -->
+                    <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+                        <button id="modeEditBtn" class="px-3 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition flex items-center gap-1.5">
+                            <i data-lucide="code-2" class="w-3.5 h-3.5"></i>
+                            <span>Editor</span>
+                        </button>
+                        <button id="modeInspectBtn" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5">
+                            <i data-lucide="highlighter" class="w-3.5 h-3.5"></i>
+                            <span>Highlighted View</span>
+                            <span id="issueBadgeCount" class="hidden px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30">0</span>
+                        </button>
+                    </div>
+
+                    <span id="fileNameBadge" class="hidden sm:inline-block text-xs font-mono text-slate-400 bg-slate-800/60 px-2.5 py-1 rounded-lg border border-slate-700/50">
+                        snippet.py
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <!-- Language Selector -->
+                    <select id="languageSelect" aria-label="Programming Language" class="bg-slate-950 text-slate-300 text-xs rounded-lg border border-slate-800 px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
+                        <option value="auto">Auto-Detect Language</option>
+                        <option value="Python">Python</option>
+                        <option value="JavaScript">JavaScript</option>
+                        <option value="TypeScript">TypeScript</option>
+                        <option value="SQL">SQL</option>
+                        <option value="Java">Java</option>
+                        <option value="C++">C++</option>
+                        <option value="C#">C#</option>
+                        <option value="Go">Go</option>
+                        <option value="PHP">PHP</option>
+                        <option value="HTML/CSS">HTML / CSS</option>
+                    </select>
+
+                    <!-- Clear Button -->
+                    <button id="clearBtn" title="Clear Editor" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Editor Body: Raw Textarea Mode -->
+            <div id="editorContainer" class="relative flex-1 flex overflow-hidden bg-slate-950">
+                <!-- Line Numbers Gutter -->
+                <div id="lineNumbersGutter" aria-hidden="true" class="select-none py-4 px-3 text-right font-mono text-xs sm:text-sm leading-6 text-slate-600 bg-slate-925/60 border-r border-slate-800/70 overflow-hidden min-w-[3rem]">
+                    1
+                </div>
+                <!-- Source Code Input -->
+                <textarea id="codeInput" spellcheck="false" placeholder="Paste your source code here or upload a file to analyze..." class="flex-1 w-full h-full p-4 bg-transparent text-slate-100 font-mono text-xs sm:text-sm leading-6 resize-none focus:outline-none placeholder:text-slate-600 overflow-auto whitespace-pre"></textarea>
+            </div>
+
+            <!-- Inspector Body: Interactive Line-by-Line Highlight View (Hidden until analysis or toggled) -->
+            <div id="inspectorContainer" class="hidden flex-1 overflow-auto bg-slate-950 py-3 font-mono text-xs sm:text-sm leading-6">
+                <!-- Rendered lines injected here -->
+            </div>
+
+            <!-- Editor Footer Status Bar -->
+            <div class="px-4 py-2 bg-slate-900/80 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+                <div class="flex items-center gap-4">
+                    <span id="lineCountStat">Lines: 1</span>
+                    <span id="charCountStat">Chars: 0</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Critical/Security</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-500"></span> Bug</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Improvement</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT COLUMN: AI Analysis Dashboard (5 cols on lg) -->
+        <section class="lg:col-span-5 flex flex-col gap-5 lg:h-[calc(100vh-7.5rem)] overflow-y-auto pr-0.5">
+
+            <!-- Empty / Initial Welcome State -->
+            <div id="emptyState" class="flex-1 bg-slate-925 border border-slate-800/80 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center shadow-xl">
+                <div class="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-5">
+                    <i data-lucide="shield-check" class="w-8 h-8 text-indigo-400"></i>
+                </div>
+                <h2 class="text-xl font-bold text-white mb-2">Ready to Inspect Your Code</h2>
+                <p class="text-sm text-slate-400 max-w-md mb-6 leading-relaxed">
+                    Paste your code on the left, upload a source file, or choose a sample snippet from the top menu. CodeLens AI will scan for syntax errors, hidden bugs, and security vulnerabilities.
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-lg text-left">
+                    <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                        <i data-lucide="bug" class="w-4 h-4 text-orange-400 mb-1.5"></i>
+                        <div class="text-xs font-semibold text-slate-200">Bug Detection</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">Finds logic flaws, runtime crashes & edge cases.</div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                        <i data-lucide="lock" class="w-4 h-4 text-rose-400 mb-1.5"></i>
+                        <div class="text-xs font-semibold text-slate-200">Security Audit</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">Catches injections, leaks & unsafe patterns.</div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                        <i data-lucide="wand-2" class="w-4 h-4 text-emerald-400 mb-1.5"></i>
+                        <div class="text-xs font-semibold text-slate-200">Plain English</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">Simple explanations & ready-to-use fixes.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Loading State -->
+            <div id="loadingState" class="hidden flex-1 bg-slate-925 border border-slate-800/80 rounded-2xl p-8 flex flex-col items-center justify-center text-center shadow-xl">
+                <div class="relative w-16 h-16 mb-5">
+                    <div class="absolute inset-0 rounded-full border-4 border-slate-800"></div>
+                    <div class="absolute inset-0 rounded-full border-4 border-indigo-500 border-t-transparent animate-spin"></div>
+                    <i data-lucide="cpu" class="w-6 h-6 text-indigo-400 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></i>
+                </div>
+                <h3 class="text-lg font-semibold text-white mb-1">Analyzing Source Code...</h3>
+                <p id="loadingStepText" class="text-xs text-slate-400 max-w-xs">Scanning syntax, control flow, and security patterns with Gemini AI...</p>
+            </div>
+
+            <!-- Results Dashboard (Hidden until analysis completes) -->
+            <div id="resultsDashboard" class="hidden flex flex-col gap-5 pb-4">
+
+                <!-- 1. Overall Code Quality Score Card -->
+                <div class="bg-slate-925 border border-slate-800/80 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-col sm:flex-row items-center gap-5">
+                        <!-- Circular SVG Gauge -->
+                        <div class="relative w-28 h-28 flex-shrink-0 flex items-center justify-center">
+                            <svg class="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" stroke="#1e293b" stroke-width="9" fill="none" />
+                                <circle id="scoreGaugeCircle" class="gauge-circle" cx="50" cy="50" r="42" stroke="#6366f1" stroke-width="9" stroke-linecap="round" fill="none" stroke-dasharray="263.89" stroke-dashoffset="263.89" />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="overallScoreValue" class="text-2xl font-bold text-white">--</span>
+                                <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Score</span>
+                            </div>
+                        </div>
+
+                        <!-- Score Summary & Sub-metrics -->
+                        <div class="flex-1 w-full text-center sm:text-left">
+                            <div class="flex flex-wrap items-center justify-center sm:justify-between gap-2 mb-1.5">
+                                <span id="qualityRatingBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                    Analyzing...
+                                </span>
+                                <span id="detectedLangBadge" class="text-xs font-mono text-slate-400">
+                                    Language: --
+                                </span>
+                            </div>
+                            <p id="executiveSummary" class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-3">
+                                Summary of your code health will appear here.
+                            </p>
+
+                            <!-- 3 Sub-scores -->
+                            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80">
+                                <div class="bg-slate-900/90 rounded-xl p-2 text-center">
+                                    <div class="text-[10px] text-slate-400 uppercase font-medium">Security</div>
+                                    <div id="securityScoreVal" class="text-sm font-bold text-white mt-0.5">--/100</div>
+                                </div>
+                                <div class="bg-slate-900/90 rounded-xl p-2 text-center">
+                                    <div class="text-[10px] text-slate-400 uppercase font-medium">Reliability</div>
+                                    <div id="reliabilityScoreVal" class="text-sm font-bold text-white mt-0.5">--/100</div>
+                                </div>
+                                <div class="bg-slate-900/90 rounded-xl p-2 text-center">
+                                    <div class="text-[10px] text-slate-400 uppercase font-medium">Clean Code</div>
+                                    <div id="maintainabilityScoreVal" class="text-sm font-bold text-white mt-0.5">--/100</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Tabs for Issues List vs Suggested Fix -->
+                <div class="bg-slate-925 border border-slate-800/80 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                    <div class="flex border-b border-slate-800 bg-slate-900/80 px-3 pt-2.5 gap-2">
+                        <button id="tabIssuesBtn" class="px-4 py-2 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-indigo-500 text-white bg-slate-925 flex items-center gap-2 transition">
+                            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>
+                            <span>Detected Issues</span>
+                            <span id="tabIssuesCounter" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-800 text-slate-300">0</span>
+                        </button>
+                        <button id="tabFixBtn" class="px-4 py-2 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition">
+                            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+                            <span>Improved Code</span>
+                        </button>
+                    </div>
+
+                    <!-- Tab 1: Detected Issues List -->
+                    <div id="issuesPanel" class="p-4 flex flex-col gap-3 max-h-[540px] overflow-y-auto">
+                        <!-- Issue cards injected dynamically -->
+                    </div>
+
+                    <!-- Tab 2: Suggested Corrected Code -->
+                    <div id="fixPanel" class="hidden p-4 flex flex-col gap-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
+                            <div class="flex items-center gap-2 text-xs text-emerald-300">
+                                <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0"></i>
+                                <span>All detected bugs, security flaws, and style improvements have been applied below.</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button id="applyFixBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition flex items-center gap-1.5">
+                                    <i data-lucide="arrow-left-circle" class="w-3.5 h-3.5 text-indigo-400"></i>
+                                    <span>Replace in Editor</span>
+                                </button>
+                                <button id="copyFixBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition flex items-center gap-1.5">
+                                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                    <span>Copy Code</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="relative rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
+                            <pre class="p-4 font-mono text-xs sm:text-sm leading-6 text-slate-200 overflow-x-auto max-h-[440px]"><code id="improvedCodeBlock"></code></pre>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Sample buggy snippets for instant user testing
+        const SAMPLE_SNIPPETS = {
+            python: {
+                filename: "user_auth.py",
+                language: "Python",
+                code: `import sqlite3
+
+def get_user_profile(username, password):
+    conn = sqlite3.connect("users.db")
+    cursor = conn.cursor()
+    
+    # Vulnerable to SQL Injection & stores plaintext passwords
+    query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
+    cursor.execute(query)
+    user = cursor.fetchone()
+    
+    if user == None:
+        return "User not found"
+        
+    # Bug: Division by zero if login_count is 0
+    avg_session = user[4] / user[5]
+    return {"user": user[1], "avg_session": avg_session}`
+            },
+            javascript: {
+                filename: "dashboard.js",
+                language: "JavaScript",
+                code: `async function loadUserGreeting(userId) {
+    // Bug: Missing await on fetch call
+    const response = fetch('/api/users/' + userId);
+    const data = await response.json();
+
+    // Security Flaw: Cross-Site Scripting (XSS) via innerHTML
+    const banner = document.getElementById('welcome-banner');
+    banner.innerHTML = "Welcome back, " + data.bio;
+
+    // Bug: Assignment (=) instead of comparison (===)
+    if (data.isAdmin = true) {
+        enableAdminControls();
+    }
+}`
+            },
+            sql: {
+                filename: "report_query.sql",
+                language: "SQL",
+                code: `-- Missing WHERE clause on UPDATE could overwrite all records!
+UPDATE customer_accounts
+SET account_status = 'SUSPENDED',
+    updated_at = NOW();
+
+-- Syntax error (missing comma) and inefficient SELECT *
+SELECT user_id, email
+       last_login_ip
+FROM user_sessions
+WHERE YEAR(created_at) = 2025;`
+            },
+            cpp: {
+                filename: "buffer_parser.cpp",
+                language: "C++",
+                code: `#include <iostream>
+#include <cstring>
+
+void processInput(const char* userInput) {
+    // Critical Security Flaw: Buffer Overflow with strcpy
+    char buffer[16];
+    strcpy(buffer, userInput);
+
+    // Memory Leak: Allocated array is never deleted
+    int* metrics = new int[100];
+    metrics[100] = 42; // Out-of-bounds write!
+
+    std::cout << "Processed: " << buffer << std::endl;
+}`
+            }
+        };
+
+        // Application State
+        let currentIssues = [];
+        let improvedCodeText = "";
+        let activeIssueIndex = null;
+
+        // DOM Elements
+        const codeInput = document.getElementById('codeInput');
+        const lineNumbersGutter = document.getElementById('lineNumbersGutter');
+        const editorContainer = document.getElementById('editorContainer');
+        const inspectorContainer = document.getElementById('inspectorContainer');
+        const modeEditBtn = document.getElementById('modeEditBtn');
+        const modeInspectBtn = document.getElementById('modeInspectBtn');
+        const issueBadgeCount = document.getElementById('issueBadgeCount');
+        const fileNameBadge = document.getElementById('fileNameBadge');
+        const languageSelect = document.getElementById('languageSelect');
+        const sampleSelect = document.getElementById('sampleSelect');
+        const fileUpload = document.getElementById('fileUpload');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const lineCountStat = document.getElementById('lineCountStat');
+        const charCountStat = document.getElementById('charCountStat');
+
+        // Dashboard Elements
+        const emptyState = document.getElementById('emptyState');
+        const loadingState = document.getElementById('loadingState');
+        const resultsDashboard = document.getElementById('resultsDashboard');
+        const scoreGaugeCircle = document.getElementById('scoreGaugeCircle');
+        const overallScoreValue = document.getElementById('overallScoreValue');
+        const qualityRatingBadge = document.getElementById('qualityRatingBadge');
+        const detectedLangBadge = document.getElementById('detectedLangBadge');
+        const executiveSummary = document.getElementById('executiveSummary');
+        const securityScoreVal = document.getElementById('securityScoreVal');
+        const reliabilityScoreVal = document.getElementById('reliabilityScoreVal');
+        const maintainabilityScoreVal = document.getElementById('maintainabilityScoreVal');
+
+        // Tabs & Panels
+        const tabIssuesBtn = document.getElementById('tabIssuesBtn');
+        const tabFixBtn = document.getElementById('tabFixBtn');
+        const tabIssuesCounter = document.getElementById('tabIssuesCounter');
+        const issuesPanel = document.getElementById('issuesPanel');
+        const fixPanel = document.getElementById('fixPanel');
+        const improvedCodeBlock = document.getElementById('improvedCodeBlock');
+        const copyFixBtn = document.getElementById('copyFixBtn');
+        const applyFixBtn = document.getElementById('applyFixBtn');
+
+        // Load default Python sample on startup so user immediately sees rich functionality
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSample('python');
+        });
+
+        // Update line numbers and stats on input
+        function updateEditorMetrics() {
+            const text = codeInput.value;
+            const lines = text.split('\n');
+            const lineCount = lines.length;
+
+            lineNumbersGutter.innerHTML = Array.from({ length: lineCount }, (_, i) => i + 1).join('<br>');
+            lineCountStat.textContent = `Lines: ${lineCount}`;
+            charCountStat.textContent = `Chars: ${text.length}`;
+        }
+
+        codeInput.addEventListener('input', () => {
+            updateEditorMetrics();
+        });
+
+        // Sync scrolling between textarea and line numbers
+        codeInput.addEventListener('scroll', () => {
+            lineNumbersGutter.scrollTop = codeInput.scrollTop;
+        });
+
+        // Support Tab key indentation inside textarea
+        codeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = codeInput.selectionStart;
+                const end = codeInput.selectionEnd;
+                codeInput.value = codeInput.value.substring(0, start) + '    ' + codeInput.value.substring(end);
+                codeInput.selectionStart = codeInput.selectionEnd = start + 4;
+                updateEditorMetrics();
+            }
+        });
+
+        // Load sample snippet helper
+        function loadSample(key) {
+            const sample = SAMPLE_SNIPPETS[key];
+            if (!sample) return;
+            codeInput.value = sample.code;
+            fileNameBadge.textContent = sample.filename;
+            fileNameBadge.classList.remove('hidden');
+            languageSelect.value = sample.language;
+            updateEditorMetrics();
+            switchEditorMode('edit');
+            showToast(`Loaded ${sample.language} sample snippet`, 'info');
+        }
+
+        sampleSelect.addEventListener('change', (e) => {
+            loadSample(e.target.value);
+        });
+
+        // Handle File Upload
+        fileUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            if (file.size > 200 * 1024) {
+                showToast('File is too large. Please upload a source file under 200KB.', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                codeInput.value = event.target.result;
+                fileNameBadge.textContent = file.name;
+                fileNameBadge.classList.remove('hidden');
+                languageSelect.value = 'auto';
+                updateEditorMetrics();
+                switchEditorMode('edit');
+                showToast(`Uploaded "${file.name}"`, 'success');
+            };
+            reader.onerror = () => {
+                showToast('Failed to read file.', 'error');
+            };
+            reader.readAsText(file);
+            fileUpload.value = '';
+        });
+
+        // Clear Editor
+        clearBtn.addEventListener('click', () => {
+            codeInput.value = '';
+            fileNameBadge.classList.add('hidden');
+            currentIssues = [];
+            improvedCodeText = '';
+            issueBadgeCount.classList.add('hidden');
+            updateEditorMetrics();
+            switchEditorMode('edit');
+            resultsDashboard.classList.add('hidden');
+            emptyState.classList.remove('hidden');
+        });
+
+        // Switch between Raw Editor and Highlighted Inspector View
+        function switchEditorMode(mode) {
+            if (mode === 'edit') {
+                editorContainer.classList.remove('hidden');
+                inspectorContainer.classList.add('hidden');
+                modeEditBtn.classList.add('bg-indigo-600', 'text-white');
+                modeEditBtn.classList.remove('text-slate-400');
+                modeInspectBtn.classList.remove('bg-indigo-600', 'text-white');
+                modeInspectBtn.classList.add('text-slate-400');
+            } else {
+                renderHighlightedCode();
+                editorContainer.classList.add('hidden');
+                inspectorContainer.classList.remove('hidden');
+                modeInspectBtn.classList.add('bg-indigo-600', 'text-white');
+                modeInspectBtn.classList.remove('text-slate-400');
+                modeEditBtn.classList.remove('bg-indigo-600', 'text-white');
+                modeEditBtn.classList.add('text-slate-400');
+            }
+        }
+
+        modeEditBtn.addEventListener('click', () => switchEditorMode('edit'));
+        modeInspectBtn.addEventListener('click', () => switchEditorMode('inspect'));
+
+        // Switch Right Panel Tabs (Issues vs Improved Code)
+        tabIssuesBtn.addEventListener('click', () => {
+            issuesPanel.classList.remove('hidden');
+            fixPanel.classList.add('hidden');
+            tabIssuesBtn.classList.add('border-indigo-500', 'text-white', 'bg-slate-925');
+            tabIssuesBtn.classList.remove('border-transparent', 'text-slate-400');
+            tabFixBtn.classList.remove('border-indigo-500', 'text-white', 'bg-slate-925');
+            tabFixBtn.classList.add('border-transparent', 'text-slate-400');
+        });
+
+        tabFixBtn.addEventListener('click', () => {
+            fixPanel.classList.remove('hidden');
+            issuesPanel.classList.add('hidden');
+            tabFixBtn.classList.add('border-indigo-500', 'text-white', 'bg-slate-925');
+            tabFixBtn.classList.remove('border-transparent', 'text-slate-400');
+            tabIssuesBtn.classList.remove('border-indigo-500', 'text-white', 'bg-slate-925');
+            tabIssuesBtn.classList.add('border-transparent', 'text-slate-400');
+        });
+
+        // Copy Improved Code to Clipboard (iframe-safe fallback)
+        copyFixBtn.addEventListener('click', () => {
+            if (!improvedCodeText) return;
+            const tempTextArea = document.createElement('textarea');
+            tempTextArea.value = improvedCodeText;
+            document.body.appendChild(tempTextArea);
+            tempTextArea.select();
+            try {
+                document.execCommand('copy');
+                showToast('Improved code copied to clipboard!', 'success');
+            } catch (err) {
+                showToast('Unable to copy code.', 'error');
+            }
+            document.body.removeChild(tempTextArea);
+        });
+
+        // Apply Improved Code back into the Editor
+        applyFixBtn.addEventListener('click', () => {
+            if (!improvedCodeText) return;
+            codeInput.value = improvedCodeText;
+            updateEditorMetrics();
+            switchEditorMode('edit');
+            showToast('Replaced editor code with improved version!', 'success');
+        });
+
+        // Render interactive highlighted code lines
+        function renderHighlightedCode() {
+            const lines = codeInput.value.split('\n');
+            inspectorContainer.innerHTML = '';
+
+            lines.forEach((lineText, idx) => {
+                const lineNum = idx + 1;
+                // Find highest-severity issue affecting this line
+                const matchingIssues = currentIssues.filter(issue => {
+                    const start = issue.startLine || 1;
+                    const end = issue.endLine || start;
+                    return lineNum >= start && lineNum <= end;
+                });
+
+                let rowClass = 'border-l-[3px] border-transparent hover:bg-slate-900/60';
+                let badgeHtml = '';
+
+                if (matchingIssues.length > 0) {
+                    const primaryIssue = matchingIssues[0];
+                    const sev = (primaryIssue.severity || '').toLowerCase();
+                    if (sev === 'critical' || sev === 'security') {
+                        rowClass = 'line-critical';
+                        badgeHtml = `<span class="ml-3 px-1.5 py-0.2 rounded text-[10px] font-sans font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">Line ${lineNum}: ${escapeHtml(primaryIssue.title)}</span>`;
+                    } else if (sev === 'bug' || sev === 'error') {
+                        rowClass = 'line-bug';
+                        badgeHtml = `<span class="ml-3 px-1.5 py-0.2 rounded text-[10px] font-sans font-semibold bg-orange-500/20 text-orange-300 border border-orange-500/30">Line ${lineNum}: ${escapeHtml(primaryIssue.title)}</span>`;
+                    } else {
+                        rowClass = 'line-warning';
+                        badgeHtml = `<span class="ml-3 px-1.5 py-0.2 rounded text-[10px] font-sans font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Line ${lineNum}: ${escapeHtml(primaryIssue.title)}</span>`;
+                    }
+                }
+
+                const lineDiv = document.createElement('div');
+                lineDiv.id = `inspector-line-${lineNum}`;
+                lineDiv.className = `code-line flex items-start px-3 py-0.5 ${rowClass} ${matchingIssues.length ? 'cursor-pointer' : ''}`;
+                lineDiv.innerHTML = `
+                    <span class="select-none w-10 flex-shrink-0 text-right pr-4 text-slate-600">${lineNum}</span>
+                    <pre class="flex-1 whitespace-pre-wrap break-all text-slate-200">${escapeHtml(lineText) || ' '}${badgeHtml}</pre>
+                `;
+
+                if (matchingIssues.length > 0) {
+                    lineDiv.addEventListener('click', () => {
+                        const issueIdx = currentIssues.indexOf(matchingIssues[0]);
+                        focusIssueCard(issueIdx);
+                    });
+                }
+
+                inspectorContainer.appendChild(lineDiv);
+            });
+        }
+
+        // Scroll to and pulse-highlight specific lines when clicking an issue card
+        function highlightCodeLines(startLine, endLine) {
+            switchEditorMode('inspect');
+            const start = Math.max(1, startLine || 1);
+            const end = Math.max(start, endLine || start);
+
+            // Clear old pulses
+            document.querySelectorAll('.line-active-pulse').forEach(el => el.classList.remove('line-active-pulse'));
+
+            for (let i = start; i <= end; i++) {
+                const el = document.getElementById(`inspector-line-${i}`);
+                if (el) {
+                    el.classList.add('line-active-pulse');
+                    if (i === start) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            }
+        }
+
+        // Focus corresponding issue card in right panel
+        function focusIssueCard(index) {
+            tabIssuesBtn.click();
+            const card = document.getElementById(`issue-card-${index}`);
+            if (card) {
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                card.classList.add('ring-2', 'ring-indigo-500');
+                setTimeout(() => card.classList.remove('ring-2', 'ring-indigo-500'), 1800);
+            }
+        }
+
+        // Escape HTML helper to prevent XSS when rendering user code
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // Toast notification helper
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800 border-slate-700 text-slate-200',
+                success: 'bg-emerald-950/90 border-emerald-700/70 text-emerald-200',
+                error: 'bg-rose-950/90 border-rose-700/70 text-rose-200'
+            };
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // Gemini API Call with Exponential Backoff
+        async function callGeminiCodeAnalyzer(sourceCode, selectedLanguage) {
+            const apiKey = ""; // Provided automatically by runtime environment
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+            // Add line numbers to prompt input so Gemini returns accurate line numbers
+            const numberedCode = sourceCode
+                .split('\n')
+                .map((line, idx) => `${idx + 1}: ${line}`)
+                .join('\n');
+
+            const systemInstruction = `You are CodeLens AI, an expert senior software engineer, security auditor, and patient programming mentor.
+Analyze the provided numbered source code thoroughly.
+Identify:
+1. Syntax errors and compilation/runtime bugs.
+2. Security vulnerabilities (e.g., SQL injection, XSS, buffer overflows, hardcoded secrets, insecure APIs).
+3. Logic flaws, edge-case crashes (e.g., division by zero, null pointer dereference, memory leaks), and poor maintainability practices.
+
+Rules:
+- Explain every issue in simple, clear, beginner-friendly language without overly dense jargon.
+- Reference exact 1-based line numbers from the numbered input.
+- Provide a complete, clean, working, and well-commented corrected version of the full code in 'improvedCode'.
+- Assign realistic quality scores from 0 to 100 based on actual severity of issues found.`;
+
+            const userPrompt = `Language hint: ${selectedLanguage === 'auto' ? 'Auto-detect' : selectedLanguage}
+
+Numbered Source Code:
+\`\`\`
+${numberedCode}
+\`\`\``;
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: {
+                    parts: [{ text: systemInstruction }]
+                },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            detectedLanguage: { type: "STRING" },
+                            overallScore: { type: "INTEGER" },
+                            securityScore: { type: "INTEGER" },
+                            reliabilityScore: { type: "INTEGER" },
+                            maintainabilityScore: { type: "INTEGER" },
+                            ratingLabel: { type: "STRING" },
+                            summary: { type: "STRING" },
+                            issues: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        title: { type: "STRING" },
+                                        severity: { type: "STRING", enum: ["Critical", "Bug", "Warning"] },
+                                        category: { type: "STRING" },
+                                        startLine: { type: "INTEGER" },
+                                        endLine: { type: "INTEGER" },
+                                        simpleExplanation: { type: "STRING" },
+                                        howToFix: { type: "STRING" }
+                                    },
+                                    required: ["title", "severity", "category", "startLine", "endLine", "simpleExplanation", "howToFix"]
+                                }
+                            },
+                            improvedCode: { type: "STRING" }
+                        },
+                        required: [
+                            "detectedLanguage",
+                            "overallScore",
+                            "securityScore",
+                            "reliabilityScore",
+                            "maintainabilityScore",
+                            "ratingLabel",
+                            "summary",
+                            "issues",
+                            "improvedCode"
+                        ]
+                    }
+                }
+            };
+
+            const maxRetries = 4;
+            let delay = 1000;
+
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!rawText) {
+                        throw new Error("Empty AI response");
+                    }
+                    return JSON.parse(rawText);
+                } catch (err) {
+                    if (attempt === maxRetries) {
+                        throw err;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // Render Analysis Results to UI
+        function renderAnalysisResults(report) {
+            currentIssues = report.issues || [];
+            improvedCodeText = report.improvedCode || codeInput.value;
+
+            // 1. Update Scores & Gauge
+            const score = Math.max(0, Math.min(100, report.overallScore ?? 0));
+            const circumference = 263.89; // 2 * PI * 42
+            const offset = circumference - (score / 100) * circumference;
+
+            let gaugeColor = '#10b981'; // Emerald (80-100)
+            let badgeStyle = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+            if (score < 50) {
+                gaugeColor = '#ef4444'; // Rose
+                badgeStyle = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+            } else if (score < 80) {
+                gaugeColor = '#f59e0b'; // Amber
+                badgeStyle = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+            }
+
+            scoreGaugeCircle.style.stroke = gaugeColor;
+            // Trigger reflow for smooth stroke animation
+            requestAnimationFrame(() => {
+                scoreGaugeCircle.style.strokeDashoffset = offset;
+            });
+
+            overallScoreValue.textContent = score;
+            qualityRatingBadge.textContent = report.ratingLabel || (score >= 80 ? 'Clean & Secure' : score >= 50 ? 'Needs Attention' : 'Critical Issues');
+            qualityRatingBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeStyle}`;
+            detectedLangBadge.textContent = `Language: ${report.detectedLanguage || 'Unknown'}`;
+            executiveSummary.textContent = report.summary || 'Analysis complete.';
+
+            securityScoreVal.textContent = `${report.securityScore ?? '--'}/100`;
+            reliabilityScoreVal.textContent = `${report.reliabilityScore ?? '--'}/100`;
+            maintainabilityScoreVal.textContent = `${report.maintainabilityScore ?? '--'}/100`;
+
+            // 2. Update Issue Counters
+            tabIssuesCounter.textContent = currentIssues.length;
+            if (currentIssues.length > 0) {
+                issueBadgeCount.textContent = currentIssues.length;
+                issueBadgeCount.classList.remove('hidden');
+            } else {
+                issueBadgeCount.classList.add('hidden');
+            }
+
+            // 3. Render Issue Cards
+            issuesPanel.innerHTML = '';
+            if (currentIssues.length === 0) {
+                issuesPanel.innerHTML = `
+                    <div class="p-6 text-center rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                        <i data-lucide="check-circle" class="w-8 h-8 text-emerald-400 mx-auto mb-2"></i>
+                        <h4 class="text-sm font-semibold text-emerald-200">No Bugs or Vulnerabilities Found!</h4>
+                        <p class="text-xs text-emerald-300/80 mt-1">Your code looks clean, safe, and well-structured.</p>
+                    </div>
+                `;
+            } else {
+                currentIssues.forEach((issue, idx) => {
+                    const sev = (issue.severity || 'Warning').toLowerCase();
+                    let pillClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                    let borderAccent = 'hover:border-amber-500/50';
+                    let iconName = 'alert-circle';
+
+                    if (sev === 'critical') {
+                        pillClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+                        borderAccent = 'hover:border-rose-500/50';
+                        iconName = 'shield-alert';
+                    } else if (sev === 'bug') {
+                        pillClass = 'bg-orange-500/15 text-orange-300 border-orange-500/30';
+                        borderAccent = 'hover:border-orange-500/50';
+                        iconName = 'bug';
+                    }
+
+                    const lineLabel = issue.startLine === issue.endLine || !issue.endLine
+                        ? `Line ${issue.startLine}`
+                        : `Lines ${issue.startLine}–${issue.endLine}`;
+
+                    const card = document.createElement('div');
+                    card.id = `issue-card-${idx}`;
+                    card.className = `p-4 rounded-xl bg-slate-900/90 border border-slate-800 ${borderAccent} transition cursor-pointer group`;
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${pillClass}">
+                                    <i data-lucide="${iconName}" class="w-3 h-3"></i>
+                                    ${escapeHtml(issue.severity)}
+                                </span>
+                                <span class="text-[11px] text-slate-400 font-medium">${escapeHtml(issue.category)}</span>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-800 text-indigo-300 group-hover:bg-indigo-600 group-hover:text-white transition flex-shrink-0">
+                                ${lineLabel}
+                            </span>
+                        </div>
+                        <h4 class="text-sm font-semibold text-white mb-1.5">${escapeHtml(issue.title)}</h4>
+                        <p class="text-xs text-slate-300 leading-relaxed mb-2.5">${escapeHtml(issue.simpleExplanation)}</p>
+                        <div class="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 text-xs text-emerald-300/90 flex items-start gap-2">
+                            <i data-lucide="wrench" class="w-3.5 h-3.5 text-emerald-400 mt-0.5 flex-shrink-0"></i>
+                            <span><strong class="text-emerald-300">How to fix:</strong> ${escapeHtml(issue.howToFix)}</span>
+                        </div>
+                    `;
+
+                    card.addEventListener('click', () => {
+                        highlightCodeLines(issue.startLine, issue.endLine);
+                    });
+
+                    issuesPanel.appendChild(card);
+                });
+            }
+
+            // 4. Populate Improved Code Panel
+            improvedCodeBlock.textContent = improvedCodeText;
+
+            // 5. Switch editor to interactive Highlighted View so user immediately sees problem areas
+            switchEditorMode('inspect');
+            tabIssuesBtn.click();
+            lucide.createIcons();
+        }
+
+        // Trigger Analysis Handler
+        analyzeBtn.addEventListener('click', async () => {
+            const sourceCode = codeInput.value.trim();
+            if (!sourceCode) {
+                showToast('Please paste or upload some source code first.', 'error');
+                codeInput.focus();
+                return;
+            }
+
+            // UI Loading State
+            analyzeBtn.disabled = true;
+            emptyState.classList.add('hidden');
+            resultsDashboard.classList.add('hidden');
+            loadingState.classList.remove('hidden');
+
+            try {
+                const selectedLang = languageSelect.value;
+                const analysisReport = await callGeminiCodeAnalyzer(sourceCode, selectedLang);
+
+                loadingState.classList.add('hidden');
+                resultsDashboard.classList.remove('hidden');
+                renderAnalysisResults(analysisReport);
+                showToast('Code analysis complete!', 'success');
+            } catch (error) {
+                loadingState.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                showToast('Analysis failed. Please check your connection and try again.', 'error');
+            } finally {
+                analyzeBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
